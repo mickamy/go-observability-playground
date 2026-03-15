@@ -1,0 +1,8 @@
+instrument:
+  include:
+    - "**/*.go"
+
+analysis:
+  matching_groups:
+    - "/api/users/.+"
+    - "/api/posts/.+"
