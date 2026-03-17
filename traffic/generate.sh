@@ -3,6 +3,7 @@ set -eu
 
 MONO="${MONO_URL:-http://localhost:8080}"
 GW="${GW_URL:-http://localhost:8081}"
+TAPBOX="${TAPBOX_URL:-http://localhost:8090}"
 INTERVAL="${INTERVAL:-2}"
 
 wait_ready() {
@@ -12,9 +13,10 @@ wait_ready() {
   echo "services ready!"
 }
 
-mono() { curl -sf "$MONO$1" >/dev/null 2>&1 && echo "[mono] $1" || echo "[mono] $1 FAILED"; }
-gw()   { curl -sf "$GW$1"   >/dev/null 2>&1 && echo "[gw]   $1" || echo "[gw]   $1 FAILED"; }
-post() { curl -sf -X POST -H 'Content-Type: application/json' -d "$2" "$MONO$1" >/dev/null 2>&1 && echo "[mono] POST $1" || echo "[mono] POST $1 FAILED"; }
+mono()   { curl -sf "$MONO$1"   >/dev/null 2>&1 && echo "[mono]   $1" || echo "[mono]   $1 FAILED"; }
+gw()     { curl -sf "$GW$1"     >/dev/null 2>&1 && echo "[gw]     $1" || echo "[gw]     $1 FAILED"; }
+tapbox() { curl -sf "$TAPBOX$1" >/dev/null 2>&1 && echo "[tapbox] $1" || echo "[tapbox] $1 FAILED"; }
+post()   { curl -sf -X POST -H 'Content-Type: application/json' -d "$2" "$MONO$1" >/dev/null 2>&1 && echo "[mono]   POST $1" || echo "[mono]   POST $1 FAILED"; }
 
 wait_ready
 
@@ -41,6 +43,12 @@ while true; do
   if [ $((i % 10)) -eq 0 ]; then
     post "/api/users" "{\"name\":\"traffic_$i\",\"email\":\"traffic_$i@example.com\"}"
   fi
+
+  # Tapbox: HTTP proxy (shows in tapbox Web UI)
+  tapbox "/api/users"
+  tapbox "/api/users/$((i % 100 + 1))"
+  tapbox "/api/slow"
+  tapbox "/api/posts"
 
   # Gateway: microservices
   gw "/api/users"

@@ -168,9 +168,11 @@ services:
     environment:
       MONO_URL: http://http-tap:9080
       GW_URL: http://gateway:8081
+      TAPBOX_URL: http://tapbox:8090
       INTERVAL: "3"
     depends_on:
       - http-tap
+      - tapbox
       - gateway
 
 volumes:
