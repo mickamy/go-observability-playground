@@ -10,6 +10,8 @@ services:
       POSTGRES_DB: playground
     volumes:
       - ./seed/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
     healthcheck:
       test: pg_isready -U playground -d playground
       interval: 2s
@@ -24,8 +26,6 @@ services:
       context: app
     environment:
       DATABASE_URL: postgres://playground:playground@sql-tap:5433/playground?sslmode=disable
-    ports:
-      - "8080:8080"
     depends_on:
       sql-tap:
         condition: service_healthy
