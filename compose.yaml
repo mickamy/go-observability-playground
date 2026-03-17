@@ -156,5 +156,22 @@ services:
     depends_on:
       - user-service
 
+  # ---------------------------------------------------------------------------
+  # Traffic generator
+  # ---------------------------------------------------------------------------
+  client:
+    image: curlimages/curl:latest
+    volumes:
+      - ./traffic/generate.sh:/generate.sh:ro
+    entrypoint: sh
+    command: /generate.sh
+    environment:
+      MONO_URL: http://http-tap:9080
+      GW_URL: http://gateway:8081
+      INTERVAL: "3"
+    depends_on:
+      - http-tap
+      - gateway
+
 volumes:
   go-cache:
