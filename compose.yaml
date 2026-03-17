@@ -1,0 +1,160 @@
+services:
+  # ---------------------------------------------------------------------------
+  # Infrastructure
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: playground
+      POSTGRES_PASSWORD: playground
+      POSTGRES_DB: playground
+    volumes:
+      - ./seed/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: pg_isready -U playground -d playground
+      interval: 2s
+      timeout: 3s
+      retries: 10
+
+  # ---------------------------------------------------------------------------
+  # Monolith app
+  # ---------------------------------------------------------------------------
+  app:
+    build:
+      context: app
+    environment:
+      DATABASE_URL: postgres://playground:playground@sql-tap:5433/playground?sslmode=disable
+    ports:
+      - "8080:8080"
+    depends_on:
+      sql-tap:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------------------
+  # Monolith proxies
+  # ---------------------------------------------------------------------------
+  http-tap:
+    image: golang:1.26.1-alpine
+    volumes:
+      - go-cache:/go
+    command:
+      - sh
+      - -c
+      - |
+        go install github.com/mickamy/http-tap/cmd/http-tapd@latest &&
+        exec http-tapd -listen :9080 -upstream http://app:8080 -http :9081
+    ports:
+      - "9080:9080"
+      - "9081:9081"
+    depends_on:
+      - app
+
+  sql-tap:
+    image: golang:1.26.1-alpine
+    volumes:
+      - go-cache:/go
+    command:
+      - sh
+      - -c
+      - |
+        go install github.com/mickamy/sql-tap/cmd/sql-tapd@latest &&
+        exec sql-tapd \
+          --driver postgres \
+          --listen :5433 \
+          --upstream postgres:5432 \
+          --http :9082 \
+          --dsn-env DATABASE_URL
+    environment:
+      DATABASE_URL: postgres://playground:playground@postgres:5432/playground?sslmode=disable
+    ports:
+      - "9082:9082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://localhost:9082/ 2>/dev/null || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 120s
+
+  tapbox:
+    image: golang:1.26.1-alpine
+    volumes:
+      - go-cache:/go
+    command:
+      - sh
+      - -c
+      - |
+        go install github.com/mickamy/tapbox@latest &&
+        exec tapbox \
+          --http-target http://app:8080 \
+          --http-listen :8090 \
+          --sql-target postgres:5432 \
+          --sql-listen :5434 \
+          --ui-listen :9083 \
+          --explain-dsn 'postgres://playground:playground@postgres:5432/playground?sslmode=disable'
+    ports:
+      - "9083:9083"
+    depends_on:
+      - app
+
+  # ---------------------------------------------------------------------------
+  # Microservices
+  # ---------------------------------------------------------------------------
+  user-service:
+    build:
+      context: microservices
+      dockerfile: user-service/Dockerfile
+    environment:
+      DATABASE_URL: postgres://playground:playground@postgres:5432/playground?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  post-service:
+    build:
+      context: microservices
+      dockerfile: post-service/Dockerfile
+    environment:
+      DATABASE_URL: postgres://playground:playground@postgres:5432/playground?sslmode=disable
+      USER_SERVICE_ADDR: user-service:50051
+    depends_on:
+      - user-service
+
+  gateway:
+    build:
+      context: microservices
+      dockerfile: gateway/Dockerfile
+    environment:
+      USER_SERVICE_ADDR: grpc-tap:50051
+      POST_SERVICE_ADDR: post-service:50052
+    ports:
+      - "8081:8081"
+    depends_on:
+      - grpc-tap
+      - post-service
+
+  # ---------------------------------------------------------------------------
+  # Microservice proxies
+  # ---------------------------------------------------------------------------
+  grpc-tap:
+    image: golang:1.26.1-alpine
+    volumes:
+      - go-cache:/go
+    command:
+      - sh
+      - -c
+      - |
+        go install github.com/mickamy/grpc-tap/cmd/grpc-tapd@latest &&
+        exec grpc-tapd \
+          -listen :50051 \
+          -upstream http://user-service:50051 \
+          -http :9084
+    ports:
+      - "9084:9084"
+    depends_on:
+      - user-service
+
+volumes:
+  go-cache:
